@@ -1131,8 +1131,12 @@ ST_FUNC void relocate_syms(TCCState *s1, Section *symtab, int do_resolve)
                 tcc_error_noabort("unresolved reference to '%s'", name);
 
         } else if (sh_num < SHN_LORESERVE) {
+            Section *sec = s1->sections[sym->st_shndx];
             /* add section base */
-            sym->st_value += s1->sections[sym->st_shndx]->sh_addr;
+            sym->st_value += sec->sh_addr;
+            /* TLS symbol values in .dynsym are offsets in the TLS block */
+            if (do_resolve == 2 && (sec->sh_flags & SHF_TLS))
+                sym->st_value -= s1->tls_start;
         }
     found: ;
     }
@@ -1383,6 +1387,13 @@ static struct sym_attr * put_got_entry(TCCState *s1, int dyn_reloc_type,
 	       so the types serves as a marker for later (and is retained
 	       also for the final output, which is okay because then the
 	       got is just normal data).  */
+#ifdef TCC_TARGET_X86_64
+	    if (dyn_reloc_type == R_X86_64_TPOFF64) {
+		/* stash the symbol index in the addend */
+		put_elf_reloca(s1->dynsym, s1->got, got_offset,
+			       R_X86_64_TPOFF64, 0, sym_index);
+	    } else
+#endif
 	    put_elf_reloc(s1->dynsym, s1->got, got_offset, R_RELATIVE,
 			  sym_index);
 	} else {
@@ -1415,6 +1426,29 @@ static struct sym_attr * put_got_entry(TCCState *s1, int dyn_reloc_type,
 
     return attr;
 }
+
+#ifdef TCC_TARGET_X86_64
+/* GOT entry for initial-exec TLS */
+static void put_tls_got_entry(TCCState *s1, int sym_index)
+{
+    ElfW(Sym) *sym = &((ElfW(Sym) *) symtab_section->data)[sym_index];
+    struct sym_attr *attr = get_sym_attr(s1, sym_index, 1);
+
+    if (attr->got_offset)
+        return;
+    if (s1->output_type == TCC_OUTPUT_MEMORY) {
+        if (s1->nb_errors == 0)
+            tcc_error_noabort("thread-local storage not supported with -run");
+        return;
+    }
+    if (!(s1->output_type & TCC_OUTPUT_DYN) && sym->st_shndx != SHN_UNDEF) {
+        attr->got_offset = s1->got->data_offset;
+        section_ptr_add(s1->got, PTR_SIZE);
+    } else {
+        put_got_entry(s1, R_X86_64_TPOFF64, sym_index);
+    }
+}
+#endif
 
 /* build GOT and PLT entries */
 /* Two passes because R_JMP_SLOT should become first. Some targets
@@ -1537,8 +1571,13 @@ redo:
             if (!s1->got)
                 got_sym = build_got(s1);
 
-            if (gotplt_entry == BUILD_GOT_ONLY)
+            if (gotplt_entry == BUILD_GOT_ONLY) {
+#ifdef TCC_TARGET_X86_64
+                if (type == R_X86_64_GOTTPOFF)
+                    put_tls_got_entry(s1, sym_index);
+#endif
                 continue;
+            }
 
             attr = put_got_entry(s1, reloc_type, sym_index);
 
@@ -2040,7 +2079,16 @@ static void fill_local_got_entries(TCCState *s1)
     if (!s1->got->reloc)
         return;
     for_each_elem(s1->got->reloc, 0, rel, ElfW_Rel) {
-	if (ELFW(R_TYPE)(rel->r_info) == R_RELATIVE) {
+	int type = ELFW(R_TYPE)(rel->r_info);
+#ifdef TCC_TARGET_X86_64
+	if (type == R_X86_64_TPOFF64 && ELFW(R_SYM)(rel->r_info) == 0) {
+	    int sym_index = rel->r_addend;
+	    ElfW(Sym) *sym = &((ElfW(Sym) *) symtab_section->data)[sym_index];
+	    rel->r_addend = sym->st_value - s1->tls_start;
+	    continue;
+	}
+#endif
+	if (type == R_RELATIVE) {
 	    int sym_index = ELFW(R_SYM) (rel->r_info);
 	    ElfW(Sym) *sym = &((ElfW(Sym) *) symtab_section->data)[sym_index];
 	    struct sym_attr *attr = get_sym_attr(s1, sym_index, 0);
@@ -2128,6 +2176,12 @@ static void bind_exe_dynsyms(TCCState *s1, int is_PIE)
                     }
                     put_elf_reloc(s1->dynsym, bss_section,
                                   offset, R_COPY, index);
+                } else if (type == STT_TLS) {
+                    int dynindex = put_elf_sym(s1->dynsym, 0, esym->st_size,
+                                               ELFW(ST_INFO)(STB_GLOBAL, STT_TLS),
+                                               0, SHN_UNDEF, name);
+                    index = sym - (ElfW(Sym) *) symtab_section->data;
+                    get_sym_attr(s1, index, 1)->dyn_index = dynindex;
                 }
             } else if (sym->st_shndx == SHN_UNDEF) {
                 /* STB_WEAK undefined symbols are accepted */

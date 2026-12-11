@@ -306,7 +306,16 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
             add64le(ptr, s1->got->sh_addr - addr + rel->r_addend);
             break;
         case R_X86_64_GOTTPOFF:
-            add32le(ptr, val - s1->got->sh_addr);
+            {
+                struct sym_attr *attr = get_sym_attr(s1, sym_index, 0);
+                ElfW(Sym) *sym = &((ElfW(Sym) *)symtab_section->data)[sym_index];
+
+                if (!(s1->output_type & TCC_OUTPUT_DYN)
+                    && sym->st_shndx != SHN_UNDEF)
+                    write64le(s1->got->data + attr->got_offset,
+                              sym->st_value - s1->tls_end);
+                add32le(ptr, s1->got->sh_addr + attr->got_offset - addr - 4);
+            }
             break;
         case R_X86_64_GOT32:
             /* we load the got offset */

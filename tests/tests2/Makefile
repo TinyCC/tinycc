@@ -35,7 +35,11 @@ ifeq ($(CONFIG_bcheck),no)
 endif
 ifeq ($(CONFIG_dll),no)
  SKIP += 113_btdll.test # no shared lib support yet
+ SKIP += 147_tls_shared.test
  SKIP += 148_linker_symbols.test
+endif
+ifneq (-$(ARCH)-,-x86_64-)
+ SKIP += 147_tls_shared.test # initial-exec TLS only implemented on x86_64
 endif
 ifeq (-$(findstring gcc,$(CC))-,--)
  SKIP += $(patsubst %.expect,%.test,$(GEN-ALWAYS))
@@ -47,16 +51,17 @@ ifeq (-$(CONFIG_WIN32)-,-yes-)
  SKIP += 106_versym.test # No pthread support
  SKIP += 114_bound_signal.test # No pthread support
  SKIP += 117_builtins.test # win32 port doesn't define __builtins
+ SKIP += 147_tls_shared.test # no ELF shared library TLS
  SKIP += 148_linker_symbols.test # ELF linker tests
 endif
 ifneq (,$(filter OpenBSD FreeBSD NetBSD DragonFly,$(TARGETOS)))
  SKIP += 106_versym.test # no pthread_condattr_setpshared
  SKIP += 114_bound_signal.test # libc problem signal/fork
  SKIP += 116_bound_setjmp2.test # No TLS_FUNC/TLS_VAR in bcheck.c
- SKIP += 144_tls.test 146_tls_extern.test # No tls support
+ SKIP += 144_tls.test 146_tls_extern.test 147_tls_shared.test # No tls support
 endif
 ifeq ($(CONFIG_OSX),yes)
- SKIP += 144_tls.test 146_tls_extern.test # TLS runtime not supported on Mach-O
+ SKIP += 144_tls.test 146_tls_extern.test 147_tls_shared.test # TLS runtime not supported on Mach-O
  SKIP += 148_linker_symbols.test # ELF linker tests
 endif
 ifeq ($(CONFIG_pie),yes)
@@ -169,6 +174,13 @@ endif
 ifeq (-$(CONFIG_WIN32)-,-yes-)
 146_tls_extern.test : CC=$(TCC)
 endif
+
+# Check TLS access from a TCC linked executable to a shared library.
+147_tls_shared.test: T1 = \
+	$(TCC) -c $1 -o $*-main.o && \
+	$(TCC) -DDEFS -shared -fPIC $1 -o $*-defs.so && \
+	$(TCC) -no-pie -Wl,-rpath=. -o $*.exe $*-main.o $*-defs.so && \
+	./$*.exe
 
 # Check ELF linker symbols
 148_linker_symbols.test: T1 = \

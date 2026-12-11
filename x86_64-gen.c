@@ -315,6 +315,20 @@ static void gen_modrm_impl(int opcode, int ll, int op_reg_0, int r, Sym *sym, in
         orex(ll, r, op_reg_0, opcode), oad(0x80 | op_reg | r, 0);
         greloca(cur_text_section, sym, ind - 4, R_X86_64_TPOFF32, c);
 #else
+        if (!(sym->type.t & VT_STATIC)) {
+            r = get_reg(RC_INT);
+
+            /* mov sym@GOTTPOFF(%rip),r */
+            orex(1, 0, r, 0x8b);
+            o(0x05 + REG_VALUE(r) * 8);
+            greloca(cur_text_section, sym, ind, R_X86_64_GOTTPOFF, -4);
+            gen_le32(0);
+
+            /* access via %fs:(r) */
+            o(0x64);
+            gen_modrm_impl(opcode, ll, op_reg_0, r | VT_LVAL | TREG_MEM, NULL, c);
+            return;
+        }
         o(0x64); /* fs segment prefix */
         orex(ll, r, op_reg_0, opcode);
 	o(0x04 | op_reg); /* [sib] | destreg */
@@ -481,11 +495,25 @@ void load(int r, SValue *sv)
                 gen_modrm64(0x8d, r, fr, sv->sym, fc);
 #else
                 if (sv->sym->type.t & VT_TLS) {
-                    /* mov fs:0, r */
-                    o(0x64), gen_modrm64(0x8b, r, VT_CONST, NULL, 0);
-                    /* add $tpoff,r */
-                    orex(1,0,r,0x81), oad(0xC0 | REG_VALUE(r), 0);
-                    greloca(cur_text_section, sv->sym, ind - 4, R_X86_64_TPOFF32, fc);
+                    if (sv->sym->type.t & VT_STATIC) {
+                        /* mov fs:0, r */
+                        o(0x64), gen_modrm64(0x8b, r, VT_CONST, NULL, 0);
+                        /* add $tpoff,r */
+                        orex(1,r,0,0x81), oad(0xC0 | REG_VALUE(r), 0);
+                        greloca(cur_text_section, sv->sym, ind - 4, R_X86_64_TPOFF32, fc);
+                    } else {
+                        /* mov sym@GOTTPOFF(%rip), r */
+                        orex(1, 0, r, 0x8b);
+                        o(0x05 + REG_VALUE(r) * 8);
+                        greloca(cur_text_section, sv->sym, ind, R_X86_64_GOTTPOFF, -4);
+                        gen_le32(0);
+                        /* add fs:0, r */
+                        o(0x64), gen_modrm64(0x03, r, VT_CONST, NULL, 0);
+                        if (fc) {
+                            /* add $offset, r */
+                            orex(1, r, 0, 0x81), oad(0xC0 | REG_VALUE(r), fc);
+                        }
+                    }
                 } else if (sv->sym->type.t & VT_STATIC) {
                     orex(1,0,r,0x8d);
                     o(0x05 + REG_VALUE(r) * 8); /* lea xx(%rip), r */
