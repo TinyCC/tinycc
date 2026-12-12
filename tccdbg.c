@@ -570,6 +570,22 @@ static void dwarf_reloc(Section *s, int sym, int rel)
     put_elf_reloca(symtab_section, s, s->data_offset, rel, sym, 0);
 }
 
+/* Reloc with addend.  RELA uses r_addend, REL writes it in place.  */
+static void dwarf_reloca(Section *s, int sym, int rel, addr_t addend, int size)
+{
+    TCCState *s1 = s->s1;
+#if SHT_RELX == SHT_RELA
+    put_elf_reloca(symtab_section, s, s->data_offset, rel, sym, addend);
+    addend = 0;
+#else
+    put_elf_reloca(symtab_section, s, s->data_offset, rel, sym, 0);
+#endif
+    if (size == 8)
+        dwarf_data8(s, addend);
+    else
+        dwarf_data4(s, addend);
+}
+
 static void free_str(struct dwarf_str_hash **str)
 {
     int i;
@@ -890,17 +906,16 @@ static void tcc_debug_frame_end(TCCState *s1, int size)
     dwarf_data4(eh_frame_section,
 		fde_start - s1->eh_start + 4); // CIE Pointer
 #if defined TCC_TARGET_I386
-    dwarf_reloc(eh_frame_section, eh_section_sym, R_386_PC32);
+    dwarf_reloca(eh_frame_section, eh_section_sym, R_386_PC32, func_ind, 4);
 #elif defined TCC_TARGET_X86_64
-    dwarf_reloc(eh_frame_section, eh_section_sym, R_X86_64_PC32);
+    dwarf_reloca(eh_frame_section, eh_section_sym, R_X86_64_PC32, func_ind, 4);
 #elif defined TCC_TARGET_ARM
-    dwarf_reloc(eh_frame_section, eh_section_sym, R_ARM_REL32);
+    dwarf_reloca(eh_frame_section, eh_section_sym, R_ARM_REL32, func_ind, 4);
 #elif defined TCC_TARGET_ARM64
-    dwarf_reloc(eh_frame_section, eh_section_sym, R_AARCH64_PREL32);
+    dwarf_reloca(eh_frame_section, eh_section_sym, R_AARCH64_PREL32, func_ind, 4);
 #elif defined TCC_TARGET_RISCV64
-    dwarf_reloc(eh_frame_section, eh_section_sym, R_RISCV_32_PCREL);
+    dwarf_reloca(eh_frame_section, eh_section_sym, R_RISCV_32_PCREL, func_ind, 4);
 #endif
-    dwarf_data4(eh_frame_section, func_ind); // PC Begin
     dwarf_data4(eh_frame_section, size); // PC Range
     dwarf_data1(eh_frame_section, 0); // Augmentation Length
 #if defined TCC_TARGET_I386
@@ -1188,12 +1203,12 @@ ST_FUNC void tcc_debug_start(TCCState *s1)
             if (s1->dwarf >= 5) {
                 dwarf_data1(dwarf_info_section, DW_UT_compile); // unit type
                 dwarf_data1(dwarf_info_section, PTR_SIZE);
-                dwarf_reloc(dwarf_info_section, dwarf_sym.abbrev, R_DATA_32DW);
-                dwarf_data4(dwarf_info_section, start_abbrev);
+                dwarf_reloca(dwarf_info_section, dwarf_sym.abbrev,
+                             R_DATA_32DW, start_abbrev, 4);
             }
             else {
-                dwarf_reloc(dwarf_info_section, dwarf_sym.abbrev, R_DATA_32DW);
-                dwarf_data4(dwarf_info_section, start_abbrev);
+                dwarf_reloca(dwarf_info_section, dwarf_sym.abbrev,
+                             R_DATA_32DW, start_abbrev, 4);
                 dwarf_data1(dwarf_info_section, PTR_SIZE);
             }
 
@@ -1202,16 +1217,15 @@ ST_FUNC void tcc_debug_start(TCCState *s1)
             dwarf_data1(dwarf_info_section, s1->cversion == 201112 ? DW_LANG_C11 : DW_LANG_C99);
             dwarf_line_strp(dwarf_info_section, filename);
             dwarf_line_strp(dwarf_info_section, buf);
-            dwarf_reloc(dwarf_info_section, section_sym, R_DATA_PTR);
+            dwarf_reloca(dwarf_info_section, section_sym, R_DATA_PTR,
+                         ind, PTR_SIZE);
 #if PTR_SIZE == 4
-            dwarf_data4(dwarf_info_section, ind); // low pc
             dwarf_data4(dwarf_info_section, 0); // high pc
 #else
-            dwarf_data8(dwarf_info_section, ind); // low pc
             dwarf_data8(dwarf_info_section, 0); // high pc
 #endif
-            dwarf_reloc(dwarf_info_section, dwarf_sym.line, R_DATA_32DW);
-            dwarf_data4(dwarf_info_section, dwarf_line_section->data_offset); // stmt_list
+            dwarf_reloca(dwarf_info_section, dwarf_sym.line, R_DATA_32DW,
+                         dwarf_line_section->data_offset, 4); // stmt_list
 
             /* dwarf_line */
             dwarf_line.start = dwarf_line_section->data_offset;
@@ -1318,8 +1332,8 @@ ST_FUNC void tcc_debug_end(TCCState *s1)
 	start_aranges = dwarf_aranges_section->data_offset;
 	dwarf_data4(dwarf_aranges_section, 0); // size
 	dwarf_data2(dwarf_aranges_section, 2); // version
-	dwarf_reloc(dwarf_aranges_section, dwarf_sym.info, R_DATA_32DW);
-	dwarf_data4(dwarf_aranges_section, 0); // dwarf_info
+	dwarf_reloca(dwarf_aranges_section, dwarf_sym.info, R_DATA_32DW,
+		     0, 4); // dwarf_info
 #if PTR_SIZE == 4
 	dwarf_data1(dwarf_aranges_section, 4); // address size
 #else
@@ -1327,14 +1341,13 @@ ST_FUNC void tcc_debug_end(TCCState *s1)
 #endif
 	dwarf_data1(dwarf_aranges_section, 0); // segment selector size
 	dwarf_data4(dwarf_aranges_section, 0); // padding
-	dwarf_reloc(dwarf_aranges_section, section_sym, R_DATA_PTR);
+	dwarf_reloca(dwarf_aranges_section, section_sym, R_DATA_PTR,
+		     0, PTR_SIZE);
 #if PTR_SIZE == 4
-	dwarf_data4(dwarf_aranges_section, 0); // Begin
 	dwarf_data4(dwarf_aranges_section, text_size); // End
 	dwarf_data4(dwarf_aranges_section, 0); // End list
 	dwarf_data4(dwarf_aranges_section, 0); // End list
 #else
-	dwarf_data8(dwarf_aranges_section, 0); // Begin
 	dwarf_data8(dwarf_aranges_section, text_size); // End
 	dwarf_data8(dwarf_aranges_section, 0); // End list
 	dwarf_data8(dwarf_aranges_section, 0); // End list
@@ -2219,13 +2232,16 @@ static void tcc_debug_finish (TCCState *s1, struct _debug_info *cur)
                         dwarf_data1(dwarf_info_section, 1);
                     dwarf_data1(dwarf_info_section, PTR_SIZE + 1);
                     dwarf_data1(dwarf_info_section, DW_OP_addr);
-		    if (s->type == N_STSYM)
-		        dwarf_reloc(dwarf_info_section, section_sym, R_DATA_PTR);
+		    if (s->type == N_STSYM) {
+		        dwarf_reloca(dwarf_info_section, section_sym, R_DATA_PTR,
+		                     s->value, PTR_SIZE);
+		    } else {
 #if PTR_SIZE == 4
-                    dwarf_data4(dwarf_info_section, s->value);
+                        dwarf_data4(dwarf_info_section, s->value);
 #else
-                    dwarf_data8(dwarf_info_section, s->value);
+                        dwarf_data8(dwarf_info_section, s->value);
 #endif
+		    }
 		}
 		else {
 		    /* param/local */
@@ -2239,12 +2255,11 @@ static void tcc_debug_finish (TCCState *s1, struct _debug_info *cur)
             dwarf_data1(dwarf_info_section,
 			cur->child ? DWARF_ABBREV_LEXICAL_BLOCK
 			           : DWARF_ABBREV_LEXICAL_EMPTY_BLOCK);
-            dwarf_reloc(dwarf_info_section, section_sym, R_DATA_PTR);
+            dwarf_reloca(dwarf_info_section, section_sym, R_DATA_PTR,
+                         func_ind + cur->start, PTR_SIZE);
 #if PTR_SIZE == 4
-            dwarf_data4(dwarf_info_section, func_ind + cur->start);
             dwarf_data4(dwarf_info_section, cur->end - cur->start);
 #else
-            dwarf_data8(dwarf_info_section, func_ind + cur->start);
             dwarf_data8(dwarf_info_section, cur->end - cur->start);
 #endif
             tcc_debug_finish (s1, cur->child);
@@ -2386,12 +2401,11 @@ ST_FUNC void tcc_debug_funcend(TCCState *s1, int size)
         dwarf_uleb128(dwarf_info_section, dwarf_info.line);
 	tcc_debug_check_forw(s1, sym->type.ref, dwarf_info_section->data_offset);
         dwarf_data4(dwarf_info_section, n_debug_info - dwarf_info.start);
-        dwarf_reloc(dwarf_info_section, section_sym, R_DATA_PTR);
+        dwarf_reloca(dwarf_info_section, section_sym, R_DATA_PTR, func_ind,
+                     PTR_SIZE);
 #if PTR_SIZE == 4
-        dwarf_data4(dwarf_info_section, func_ind); // low_pc
         dwarf_data4(dwarf_info_section, size); // high_pc
 #else
-        dwarf_data8(dwarf_info_section, func_ind); // low_pc
         dwarf_data8(dwarf_info_section, size); // high_pc
 #endif
         func_sib = dwarf_info_section->data_offset;

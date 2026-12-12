@@ -43,6 +43,19 @@ ifneq (-$(ARCH)-,-x86_64-)
 endif
 ifeq (-$(findstring gcc,$(CC))-,--)
  SKIP += $(patsubst %.expect,%.test,$(GEN-ALWAYS))
+ SKIP += 159_eh_frame_dwarf.test
+endif
+ifneq (-$(ARCH)-,-x86_64-)
+ SKIP += 159_eh_frame_dwarf.test
+endif
+ifneq (-$(TARGETOS)-,-Linux-)
+ SKIP += 159_eh_frame_dwarf.test
+endif
+ifeq ($(shell command -v readelf),)
+ SKIP += 159_eh_frame_dwarf.test
+endif
+ifeq ($(shell command -v nm),)
+ SKIP += 159_eh_frame_dwarf.test
 endif
 ifeq (-$(CONFIG_WIN32)-$(CONFIG_i386)$(CONFIG_arm)-,--yes-)
  SKIP += 95_bitfields%.test # type_align is different on 32bit-non-windows
@@ -192,6 +205,19 @@ endif
 	  ./$$F.exe; \
 	done
 148_linker_symbols.test: GEN=$(T1)
+
+# Link a TCC object with multiple functions using the system linker, and
+# check that the DWARF low_pc values are different (RELA addends).
+159_eh_frame_dwarf.test: T1 = \
+	$(TCC) -gdwarf -c $1 -o $*.o && \
+	$(CC) -no-pie $*.o -o $*.exe && \
+	./$*.exe && \
+	f=$$(nm $*.exe | awk '$$2=="T" && $$3=="f"{print $$1; exit}' | sed 's/^0*//') && \
+	g=$$(nm $*.exe | awk '$$2=="T" && $$3=="g"{print $$1; exit}' | sed 's/^0*//') && \
+	low=$$(readelf --debug-dump=info $*.exe | sed -n 's/.*DW_AT_low_pc *: *0x//p' | sed 's/^0*//' | sort -u) && \
+	echo "$$low" | grep -qx "$$f" && \
+	echo "$$low" | grep -qx "$$g" && \
+	echo OK
 
 # Filter source directory in warnings/errors (out-of-tree builds)
 FILTER = 2>&1 | sed -e 's,$(SRC)/,,g'
