@@ -3015,9 +3015,10 @@ static int combine_types(CType *dest, SValue *op1, SValue *op2, int op)
 
                 if (compatible)
                     pt = composite_array_bounds(&ct, pt1, pt2);
-                else
-                    pt = pointed_type(&type);
-
+                else {
+                    ct = *pointed_type(&type);
+                    pt = &ct;
+                }
                 if (quals & ~type_qualifiers(pt))
                     parse_btype_qualify(pt, quals);
 
