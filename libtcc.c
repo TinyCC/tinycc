@@ -834,6 +834,9 @@ static int tcc_compile(TCCState *s1, int filetype, const char *str, int fd)
                 tccgen_compile(s1);
             }
             tccelf_end_file(s1);
+#if TCC_EH_FRAME
+            tcc_eh_frame_end(s1);
+#endif
         }
     }
     tccgen_finish(s1);

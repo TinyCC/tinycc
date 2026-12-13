@@ -167,6 +167,15 @@ ST_FUNC void tccelf_delete(TCCState *s1)
 ST_FUNC void tccelf_begin_file(TCCState *s1)
 {
     Section *s; int i;
+#if TCC_EH_FRAME
+    /* Only the last translation unit needs a zero terminator.  Remove
+       the one added by the previous file before new FDEs are emitted. */
+    if (s1->eh_frame_ended) {
+        s1->eh_frame_ended = 0;
+        if (eh_frame_section->data_offset >= 4)
+            eh_frame_section->data_offset -= 4;
+    }
+#endif
     for (i = 1; i < s1->nb_sections; i++) {
         s = s1->sections[i];
         s->sh_offset = s->data_offset;

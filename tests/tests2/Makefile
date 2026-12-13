@@ -44,12 +44,15 @@ endif
 ifeq (-$(findstring gcc,$(CC))-,--)
  SKIP += $(patsubst %.expect,%.test,$(GEN-ALWAYS))
  SKIP += 159_eh_frame_dwarf.test
+ SKIP += 160_r_eh_frame.test
 endif
 ifneq (-$(ARCH)-,-x86_64-)
  SKIP += 159_eh_frame_dwarf.test
+ SKIP += 160_r_eh_frame.test
 endif
 ifneq (-$(TARGETOS)-,-Linux-)
  SKIP += 159_eh_frame_dwarf.test
+ SKIP += 160_r_eh_frame.test
 endif
 ifeq ($(shell command -v readelf),)
  SKIP += 159_eh_frame_dwarf.test
@@ -218,6 +221,13 @@ endif
 	echo "$$low" | grep -qx "$$f" && \
 	echo "$$low" | grep -qx "$$g" && \
 	echo OK
+
+# Build a relocatable object from two translation units and link it with
+# the system linker.  There must be only one .eh_frame terminator.
+160_r_eh_frame.test: T1 = \
+	$(TCC) -r $1 $(SRC)/r_eh_frame_2.c -o $*.o && \
+	$(CC) -no-pie $*.o -o $*.exe && \
+	./$*.exe
 
 # Filter source directory in warnings/errors (out-of-tree builds)
 FILTER = 2>&1 | sed -e 's,$(SRC)/,,g'

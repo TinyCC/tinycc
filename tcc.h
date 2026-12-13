@@ -913,6 +913,7 @@ struct TCCState {
     Section *eh_frame_section;
     Section *eh_frame_hdr_section;
     unsigned long eh_start;
+    unsigned char eh_frame_ended;
     /* debug sections */
     Section *stab_section;
     Section *dwarf_info_section;
