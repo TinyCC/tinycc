@@ -813,7 +813,7 @@ found:
 	switch (entry_format[j].form) { \
 	case DW_FORM_data1: (ln) += 1; break; \
 	case DW_FORM_data2: (ln) += 2; break; \
-	case DW_FORM_data4: (ln) += 3; break; \
+	case DW_FORM_data4: (ln) += 4; break; \
 	case DW_FORM_data8: (ln) += 8; break; \
 	case DW_FORM_data16: (ln) += 16; break; \
 	case DW_FORM_udata: dwarf_read_uleb128(&(ln), (end)); break; \
@@ -1024,8 +1024,9 @@ check_pc:
 		        opindex = 0;
 		        break;
 		    case DW_LNE_define_file: /* deprecated */
+		        ln = cp + 1;
 		        if (++filename_size < FILE_TABLE_SIZE) {
-		            filename_table[filename_size - 1].name = (char *)ln - 1;
+		            filename_table[filename_size - 1].name = (char *)ln;
 		            while (dwarf_read_1(ln, end)) {}
 		            filename_table[filename_size - 1].dir_entry =
 		                dwarf_read_uleb128(&ln, end);
@@ -1044,6 +1045,7 @@ check_pc:
 		    default:
 		        break;
 		    }
+		    ln = cp + len;
 		    break;
 	        case DW_LNS_advance_pc:
 		    if (max_ops_per_insn == 1)
