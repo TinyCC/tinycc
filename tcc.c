@@ -158,10 +158,11 @@ static const char help2[] =
     "  -install_name=                set DT_SONAME elf tag (soname macOS alias)\n"
 #else
     "  -Ipath, -dynamic-linker=path  set ELF interpreter to path\n"
+    "  -z,noexecstack                request a non-executable stack\n"
 #endif
     "  -Bsymbolic                    set DT_SYMBOLIC elf tag\n"
     "  -oformat=[elf32/64-* binary]  set executable output format\n"
-    "  -init= -fini= -Map= -as-needed -O -z= (ignored)\n"
+    "  -init= -fini= -Map= -as-needed -O (ignored)\n"
     "Predefined macros:\n"
     "  tcc -E -dM - < /dev/null\n"
 #endif

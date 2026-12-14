@@ -1523,6 +1523,12 @@ static int tcc_set_linker(TCCState *s, const char *optarg)
             ignoring = 1;
         } else if (link_option(&o, "z=")) {
             ignoring = 1;
+#ifdef TCC_TARGET_UNIX
+            if (!strcmp(o.arg, "noexecstack")) {
+                s->noexecstack = 1;
+                ignoring = 0;
+            }
+#endif
         } else if (link_option(&o, "L:")) {
             tcc_add_library_path(s, o.arg);
         } else if (link_option(&o, "l:")) {

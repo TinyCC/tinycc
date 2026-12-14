@@ -2476,6 +2476,8 @@ static int layout_sections(TCCState *s1, int *sec_order, struct dyn_inf *d)
     addr_t addr, tmp, align, s_align, base;
     ElfW(Phdr) *ph = NULL, *ph2;
     int i, f, n, phnum, phfill, execstack = 0;
+    /* An explicit -z noexecstack overrides all input .note.GNU-stack flags. */
+    int stack_flags = s1->noexecstack ? SHF_ALLOC : s1->seen_execstack;
     int file_offset;
 
     /* compute number of program headers */
@@ -2494,7 +2496,7 @@ static int layout_sections(TCCState *s1, int *sec_order, struct dyn_inf *d)
         d->ehfr = phnum++;
     if (d->relro)
         d->relro = phnum++;
-    if (s1->seen_execstack)
+    if (stack_flags)
         execstack = phnum++;
     d->phnum = phnum;
     d->phdr = tcc_mallocz(phnum * sizeof(ElfW(Phdr)));
@@ -2614,7 +2616,7 @@ static int layout_sections(TCCState *s1, int *sec_order, struct dyn_inf *d)
         fill_phdr(&d->phdr[1], PT_INTERP, d->interp);
     if (execstack) {
         ph = fill_phdr(&d->phdr[execstack], PT_GNU_STACK, NULL);
-        ph->p_flags = PF_R | PF_W | (s1->seen_execstack & SHF_EXECINSTR ? PF_X : 0);
+        ph->p_flags = PF_R | PF_W | (stack_flags & SHF_EXECINSTR ? PF_X : 0);
         ph->p_align = 16;
     }
     if (phfill) {

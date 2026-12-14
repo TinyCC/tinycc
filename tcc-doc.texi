@@ -431,6 +431,11 @@ executable, TCC also enables base relocation emission for Windows ASLR.
 @item -Wl,-Bsymbolic
 Set DT_SYMBOLIC tag.
 
+@item -Wl,-z,noexecstack
+Emit a read/write @code{PT_GNU_STACK} header for ELF executables and
+shared libraries.  This overrides executable stack requests in input
+objects and works even when no object has a @code{.note.GNU-stack} section.
+
 @item -Wl,-(no-)whole-archive
 Turn on/off linking of all objects in archives.
 
