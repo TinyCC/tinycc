@@ -154,9 +154,12 @@ ST_FUNC void relocate_plt(TCCState *s1)
         write32le(s1->plt->data + 16, x - 4);
         p += 20;
         while (p < p_end) {
-	    unsigned off = x  + read32le(p + 4) + (s1->plt->data - p) + 4;
+            unsigned off;
             if (read32le(p) == 0x46c04778) /* PLT Thumb stub present */
                 p += 4;
+            /* The saved GOT offset and the PC-relative ADD both belong
+               to the ARM entry after the optional Thumb veneer. */
+            off = x + read32le(p + 4) + (s1->plt->data - p) + 4;
             write32le(p, 0xe28fc200 | ((off >> 28) & 0xf));      // add ip, pc, #0xN0000000
             write32le(p + 4, 0xe28cc600 | ((off >> 20) & 0xff)); // add ip, pc, #0xNN00000
             write32le(p + 8, 0xe28cca00 | ((off >> 12) & 0xff)); // add ip, ip, #0xNN000
