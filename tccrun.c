@@ -1024,19 +1024,18 @@ check_pc:
 		        opindex = 0;
 		        break;
 		    case DW_LNE_define_file: /* deprecated */
-		        ln = cp + 1;
 		        if (++filename_size < FILE_TABLE_SIZE) {
-		            filename_table[filename_size - 1].name = (char *)ln;
-		            while (dwarf_read_1(ln, end)) {}
+		            filename_table[filename_size - 1].name = (char *)cp;
+		            while (dwarf_read_1(cp, end)) {}
 		            filename_table[filename_size - 1].dir_entry =
-		                dwarf_read_uleb128(&ln, end);
+		                dwarf_read_uleb128(&cp, end);
 		        }
 		        else {
-		            while (dwarf_read_1(ln, end)) {}
-		            dwarf_read_uleb128(&ln, end);
+		            while (dwarf_read_1(cp, end)) {}
+		            dwarf_read_uleb128(&cp, end);
 		        }
-		        dwarf_read_uleb128(&ln, end); // time
-		        dwarf_read_uleb128(&ln, end); // size
+		        dwarf_read_uleb128(&cp, end); // time
+		        dwarf_read_uleb128(&cp, end); // size
 		        break;
 		    case DW_LNE_hi_user - 1:
 		        function = (char *)cp;
@@ -1045,7 +1044,6 @@ check_pc:
 		    default:
 		        break;
 		    }
-		    ln = cp + len;
 		    break;
 	        case DW_LNS_advance_pc:
 		    if (max_ops_per_insn == 1)
