@@ -2415,6 +2415,37 @@ static void bind_exe_dynsyms(TCCState *s1, int is_PIE)
    search symbol first in executable and then in libraries. Therefore a
    reference to a symbol already defined by a library can still be resolved by
    a symbol in the executable.   With -rdynamic, export all defined symbols */
+
+/* Instead of using -rdynamic only use names used in bcheck, bt-exe, bt-log.
+   This is needed in case a library compiled with backtrace or
+   boundchecking and is loaded with dlopen() */
+static inline int dyn_name(TCCState *s1, const char *name)
+{
+#ifdef CONFIG_TCC_BCHECK
+    if (s1->do_bounds_check &&
+	(strncmp(name, "__bound_", 8) == 0 ||
+	 strcmp(name, "malloc") == 0 ||
+	 strcmp(name, "calloc") == 0 ||
+	 strcmp(name, "realloc") == 0 ||
+	 strcmp(name, "memalign") == 0 ||
+	 strcmp(name, "free") == 0 ||
+	 strcmp(name, "fork") == 0 ||
+	 strcmp(name, "pthread_create") == 0 ||
+	 strcmp(name, "signal") == 0 ||
+	 strcmp(name, "sigaction") == 0))
+	return 1;
+#endif
+#ifdef CONFIG_TCC_BACKTRACE
+    if (s1->do_backtrace &&
+	(strcmp(name, "__bt_init") == 0 ||
+	 strcmp(name, "__bt_exit") == 0 ||
+	 strcmp(name, "tcc_backtrace") == 0 ||
+	 strcmp(name, "_tcc_backtrace") == 0))
+	return 1;
+#endif
+   return 0;
+}
+
 static void bind_libs_dynsyms(TCCState *s1)
 {
     const char *name;
@@ -2426,7 +2457,7 @@ static void bind_libs_dynsyms(TCCState *s1)
         dynsym_index = find_elf_sym(s1->dynsymtab_section, name);
         if (sym->st_shndx != SHN_UNDEF) {
             if (ELFW(ST_BIND)(sym->st_info) != STB_LOCAL
-                && (dynsym_index || s1->rdynamic))
+                && (dynsym_index || s1->rdynamic || dyn_name(s1, name)))
                 set_elf_sym(s1->dynsym, sym->st_value, sym->st_size,
                             sym->st_info, 0, sym->st_shndx, name);
         } else if (dynsym_index) {
