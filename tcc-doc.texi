@@ -439,6 +439,9 @@ objects and works even when no object has a @code{.note.GNU-stack} section.
 @item -Wl,-(no-)whole-archive
 Turn on/off linking of all objects in archives.
 
+@item -Wl,-version-script=version-scriptfile
+Specify the name of a version script to the linker.
+
 @end table
 
 @subheading Debugger Options

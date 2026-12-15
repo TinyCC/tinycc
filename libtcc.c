@@ -934,6 +934,7 @@ LIBTCCAPI void tcc_delete(TCCState *s1)
 
     tcc_free(s1->tcc_lib_path);
     tcc_free(s1->soname);
+    tcc_free(s1->version_script);
     tcc_free(s1->rpath);
     tcc_free(s1->elfint);
     tcc_free(s1->elf_entryname);
@@ -1491,6 +1492,8 @@ static int tcc_set_linker(TCCState *s, const char *optarg)
             SET_OR_CLEAR(s->filetype, AFF_WHOLE_ARCHIVE);
         } else if (link_option(&o, "znodelete")) {
             s->znodelete = 1;
+        } else if (link_option(&o, "version-script=")) {
+            tcc_set_str(&s->version_script, o.arg);
 #ifdef TCC_TARGET_PE
         } else if (link_option(&o, "large-address-aware")) {
             s->pe_characteristics |= 0x20;
