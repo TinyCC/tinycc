@@ -712,6 +712,8 @@ static inline int glob_match (const char *pat, const char *str)
             return 1;
         case '\\':
 	    pc = *pat++;
+            if (pc == '\0')
+                return 0;
         default:
             if (sc != pc)
                 return 1;
@@ -835,8 +837,9 @@ version_add (TCCState *s1)
 		        versym[sym_index] = def->index;
 		    break;
 		}
-		else if (check_version(name, def->local_pat, 0) ||
-		         check_version(name, def->local[hash], 1)) {
+		else if (sym->st_shndx != SHN_UNDEF &&
+			 (check_version(name, def->local_pat, 0) ||
+		          check_version(name, def->local[hash], 1))) {
 		    versym[sym_index] = VER_NDX_LOCAL;
 		    break;
 		}

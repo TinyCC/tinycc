@@ -1377,14 +1377,13 @@ bound_sig signal(int signum, bound_sig handler)
 
     dprintf (stderr, "%s, %s() %d %p\n", __FILE__, __FUNCTION__,
              signum, handler);
-    retval = signal_redir(signum, handler ? signal_handler : handler);
+    retval = signal_redir(signum, handler != SIG_DFL && handler != SIG_IGN
+				  ? signal_handler : handler);
     if (retval != SIG_ERR) {
         if (bound_sig_used[signum])
             retval = bound_sig_data[signum].signal_handler;
-        if (handler) {
-            bound_sig_used[signum] = 1;
-            bound_sig_data[signum].signal_handler = handler;
-        }
+        bound_sig_used[signum] = 1;
+        bound_sig_data[signum].signal_handler = handler;
     }
     return retval;
 }
@@ -1420,7 +1419,7 @@ int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact)
         nact = *act;
         if (nact.sa_flags & SA_SIGINFO)
             nact.sa_sigaction = sig_sigaction;
-        else
+        else if (nact.sa_handler != SIG_DFL && nact.sa_handler != SIG_IGN)
             nact.sa_handler = sig_handler;
         retval = sigaction_redir(signum, &nact, &oact);
     }
