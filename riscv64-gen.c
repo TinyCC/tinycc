@@ -543,7 +543,7 @@ static void reg_pass_rec(CType *type, int *rc, int *fieldofs, int ofs)
 {
     if ((type->t & VT_BTYPE) == VT_STRUCT) {
         Sym *f;
-        if (type->ref->type.t == VT_UNION)
+        if (IS_UNION(type->ref->type.t))
           rc[0] = -1;
         else for (f = type->ref->next; f; f = f->next)
           reg_pass_rec(&f->type, rc, fieldofs, ofs + f->c);

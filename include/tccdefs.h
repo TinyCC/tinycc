@@ -184,6 +184,9 @@
     struct __uint128__ { char x[16]; } __attribute((__aligned__(16)));
     #define __int128_t struct __uint128__
     #define __uint128_t struct __uint128__
+#ifdef __aarch64__
+    #define __u128 struct __uint128__ /* used in struct 'fpsimd_context' */
+#endif
 
     /* __builtin_va_list */
 #if defined __x86_64__

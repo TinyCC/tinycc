@@ -3611,6 +3611,24 @@ static int type_qualifiers(CType *type)
     return type->t & VT_QUAL;
 }
 
+static int test_constant(CType *type)
+{
+    while (type->t & VT_ARRAY)
+        type = pointed_type(type);
+    if ((type->t & VT_CONSTANT)
+        || ((type->t & VT_BTYPE) == VT_STRUCT
+            && type->ref->type.t & VT_CONSTANT /* struct/union has const member */
+            ))
+        return 1;
+    return 0;
+}
+
+static void test_writable(CType *type)
+{
+    if (test_constant(type))
+        tcc_warning("assignment of read-only location");
+}
+
 /* modify type so that its it is a pointer to type. */
 ST_FUNC void mk_pointer(CType *type)
 {
@@ -3640,22 +3658,6 @@ static void cast_error(CType *st, CType *dt)
     type_incompatibility_error(st, dt, "cannot convert '%s' to '%s'");
 }
 
-static int has_const_member(CType *type)
-{
-    Sym *s, *f;
-    if (type->t & VT_ARRAY)
-        return has_const_member(pointed_type(type));
-    if ((type->t & VT_BTYPE) != VT_STRUCT)
-        return 0;
-    s = type->ref;
-    for (f = s->next; f; f = f->next) {
-        if ((type_qualifiers(&f->type) & VT_CONSTANT)
-            || has_const_member(&f->type))
-            return 1;
-    }
-    return 0;
-}
-
 /* verify type compatibility to store vtop in 'dt' type */
 static void verify_assign_cast(CType *dt)
 {
@@ -3665,10 +3667,6 @@ static void verify_assign_cast(CType *dt)
     st = &vtop->type; /* source type */
     dbt = dt->t & VT_BTYPE;
     sbt = st->t & VT_BTYPE;
-    if ((dt->t & VT_CONSTANT)
-        || (dbt == VT_STRUCT && has_const_member(dt))
-        )
-        tcc_warning("assignment of read-only location");
 
     switch(dbt) {
     case VT_VOID:
@@ -3934,6 +3932,7 @@ ST_FUNC void vstore(void)
 ST_FUNC void inc(int post, int c)
 {
     test_lvalue();
+    test_writable(&vtop->type);
     vdup(); /* save lvalue */
     if (post) {
         gv_dup(); /* duplicate value */
@@ -4306,7 +4305,7 @@ static void struct_layout(CType *type, AttributeDef *ad)
         if (a)
             align = a;
 
-        if (type->ref->type.t == VT_UNION) {
+        if (IS_UNION(type->ref->type.t)) {
 	    if (pcc && bit_size >= 0)
 	        size = (bit_size + 7) >> 3;
 	    offset = 0;
@@ -4549,7 +4548,7 @@ static void struct_decl(CType *type, int u)
         /* struct already defined ? return it */
         s = struct_find(v);
         if (s && (s->sym_scope == local_scope || (tok != '{' && tok != ';'))) {
-            if (u == s->type.t)
+            if (u == (s->type.t & ~VT_CONSTANT))
                 goto do_decl;
             if (u == VT_ENUM && IS_ENUM(s->type.t)) /* XXX: check integral types */
                 goto do_decl;
@@ -4751,6 +4750,10 @@ do_decl:
                         *ps = ss;
                         ps = &ss->next;
                     }
+
+                    if (test_constant(&type1))
+                        s->type.t |= VT_CONSTANT; /* struct/union has const member */
+
                     if (tok == ';' || tok == TOK_EOF)
                         break;
                     skip(',');
@@ -5379,6 +5382,7 @@ static CType *type_decl(CType *type, AttributeDef *ad, int *v, int td)
 	       the syntax is not clear */
 	    parse_attribute(ad);
 	    post = type_decl(type, ad, v, td);
+	    td |= TYPE_REF;
 	    skip(')');
 	} else
 	  goto abstract;
@@ -5392,8 +5396,6 @@ static CType *type_decl(CType *type, AttributeDef *ad, int *v, int td)
 	  expect("identifier");
 	*v = 0;
     }
-    if (post != type)
-        td |= TYPE_REF;
     post_type(post, ad, post != ret ? 0 : storage,
               td & ~(TYPE_DIRECT|TYPE_ABSTRACT));
     parse_attribute(ad);
@@ -5449,9 +5451,7 @@ static void gfunc_param_typed(Sym *func, Sym *arg)
     } else if (arg == NULL) {
         tcc_error("too many arguments to function");
     } else {
-        type = arg->type;
-        type.t &= ~VT_CONSTANT; /* need to do that to avoid false warning */
-        gen_assign_cast(&type);
+        gen_assign_cast(&arg->type);
     }
 }
 
@@ -5616,11 +5616,10 @@ static void parse_atomic(int atok)
                 tcc_error("pointer target type mismatch in argument %d", arg + 1);
             gen_assign_cast(atom_ptr);
             break;
-        case 'v':
-            gen_assign_cast(atom);
-            break;
         case 'l':
             indir();
+        case 'v':
+            test_writable(atom);
             gen_assign_cast(atom);
             break;
         case 's':
@@ -6829,6 +6828,7 @@ static void expr_eq(void)
     expr_cond();
     if ((t = tok) == '=' || TOK_ASSIGN(t)) {
         test_lvalue();
+        test_writable(&vtop->type);
         next();
         if (t == '=') {
             expr_eq();
@@ -7966,13 +7966,9 @@ static void init_putv(init_params *p, CType *type, unsigned long c)
 {
     int bt;
     void *ptr;
-    CType dtype;
     int size, align;
     Section *sec = p->sec;
     uint64_t val;
-
-    dtype = *type;
-    dtype.t &= ~VT_CONSTANT; /* need to do that to avoid false warning */
 
     size = type_size(type, &align);
     if (type->t & VT_BITFIELD)
@@ -7982,7 +7978,7 @@ static void init_putv(init_params *p, CType *type, unsigned long c)
     if (sec) {
         /* XXX: not portable */
         /* XXX: generate error if incorrect relocation */
-        gen_assign_cast(&dtype);
+        gen_assign_cast(type);
         bt = type->t & VT_BTYPE;
 
         if ((vtop->r & VT_SYM)
@@ -8106,7 +8102,7 @@ static void init_putv(init_params *p, CType *type, unsigned long c)
 	}
         vtop--;
     } else {
-        vset(&dtype, VT_LOCAL|VT_LVAL, c);
+        vset(type, VT_LOCAL|VT_LVAL, c);
         vswap();
         vstore();
         vpop();
@@ -8262,7 +8258,7 @@ static void decl_initializer(init_params *p, CType *type, unsigned long c, int f
 		    if (no_oblock && len >= n*size1)
 		        break;
 		} else {
-		    if (s->type.t == VT_UNION)
+		    if (IS_UNION(s->type.t))
 		        f = NULL;
 		    else
 		        f = f->next;
