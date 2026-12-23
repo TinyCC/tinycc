@@ -628,6 +628,7 @@ typedef struct DLLReference {
 #define TYPE_DIRECT    2 /* type with variable */
 #define TYPE_PARAM     4 /* type declares function parameter */
 #define TYPE_NEST      8 /* nested call to post_type */
+#define TYPE_REF      16 /* postfix declarator constructs a pointer's referenced type */
 
 #define IO_BUF_SIZE 8192
 

@@ -5307,8 +5307,8 @@ check:
         type->t |= array_qualifiers;
 
         if (vla_array_str) {
-            /* for function args, the top dimension is converted to pointer */
-	    if ((t1 & VT_VLA) && (td & TYPE_NEST))
+            /* Only the outermost array parameter dimension is adjusted away. */
+	    if ((t1 & VT_VLA) && (td & (TYPE_NEST | TYPE_REF)))
 	        s->vla_array_str = vla_array_str;
 	    else
 	        tok_str_free_str(vla_array_str);
@@ -5392,6 +5392,8 @@ static CType *type_decl(CType *type, AttributeDef *ad, int *v, int td)
 	  expect("identifier");
 	*v = 0;
     }
+    if (post != type)
+        td |= TYPE_REF;
     post_type(post, ad, post != ret ? 0 : storage,
               td & ~(TYPE_DIRECT|TYPE_ABSTRACT));
     parse_attribute(ad);
@@ -8637,8 +8639,9 @@ static void func_vla_arg_code(Sym *arg)
     int align;
     TokenString *vla_array_tok = NULL;
 
-    if (arg->type.ref)
-        func_vla_arg_code(arg->type.ref);
+    if ((arg->type.t & VT_BTYPE) != VT_PTR)
+        return;
+    func_vla_arg_code(arg->type.ref);
 
     if ((arg->type.t & VT_VLA) && arg->type.ref->vla_array_str) {
 	loc -= type_size(&int_type, &align);
@@ -8667,8 +8670,7 @@ static void func_vla_arg(Sym *sym)
     Sym *arg;
 
     for (arg = sym->type.ref->next; arg; arg = arg->next)
-        if ((arg->type.t & VT_BTYPE) == VT_PTR && (arg->type.ref->type.t & VT_VLA))
-            func_vla_arg_code(arg->type.ref);
+        func_vla_arg_code(arg);
 }
 
 /* set the local stack address for function parameter from gfunc_prolog() */
