@@ -5841,8 +5841,11 @@ ST_FUNC void unary(void)
             test_lvalue();
         if (vtop->sym)
           vtop->sym->a.addrtaken = 1;
+        /* A VLA expression already holds its base address. */
+        t = vtop->type.t;
         mk_pointer(&vtop->type);
-        gaddrof();
+        if (!(t & VT_VLA))
+            gaddrof();
         break;
     case '!':
         next();
