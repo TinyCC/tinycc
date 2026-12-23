@@ -1,0 +1,4 @@
+row[0] = 42
+row_size(7, &row) == sizeof row: 1
+indirect_row_size(7, &p) == sizeof row: 1
+plane_size(3, 5, &plane) == sizeof plane: 1
