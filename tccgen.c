@@ -7981,6 +7981,11 @@ static void init_putv(init_params *p, CType *type, unsigned long c)
         gen_assign_cast(type);
         bt = type->t & VT_BTYPE;
 
+        /* A thread-local address is only known at run time, it cannot be
+           used as a load-time constant (e.g. 'int *p = &tls_var;'). */
+        if ((vtop->r & VT_SYM) && (vtop->sym->type.t & VT_TLS))
+            tcc_error("initializer element is not constant");
+
         if ((vtop->r & VT_SYM)
             && bt != VT_PTR
             && (bt != (PTR_SIZE == 8 ? VT_LLONG : VT_INT)
