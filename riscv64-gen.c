@@ -248,6 +248,141 @@ static void load_large_constant(int rr, int fc, uint32_t pi)
     EI(0x13, 1, rr, rr, 8); // slli RR, RR, 8
 }
 
+static int sv_address_align(SValue *sv)
+{
+    int align = 1, a;
+    int v = sv->r & VT_VALMASK;
+    unsigned ofs;
+
+    if (sv->r & VT_UNALIGNED)
+        return 1;
+    if (v == VT_LOCAL) {
+        ofs = sv->c.i;
+        align = ofs ? (int)(ofs & -ofs) : 16;
+        if (sv->sym) {
+            type_size(&sv->sym->type, &a);
+            if (a > 0 && a < align)
+                align = a;
+        }
+    } else if (sv->r & VT_SYM) {
+        align = 1;
+        if (sv->sym) {
+            type_size(&sv->sym->type, &a);
+            if (a > 0)
+                align = a;
+        }
+        ofs = sv->c.i;
+        if (ofs) {
+            a = (int)(ofs & -ofs);
+            if (a < align)
+                align = a;
+        }
+    } else if (v == VT_CONST) {
+        ofs = sv->c.i;
+        align = ofs ? (int)(ofs & -ofs) : 16;
+    } else if (v == VT_LLOCAL) {
+        align = 1;
+    } else {
+        type_size(&sv->type, &align);
+    }
+    return align > 0 ? align : 1;
+}
+
+static int needs_unaligned(SValue *sv, int size)
+{
+    int width;
+    if (size <= 1 || size > 8)
+        return 0;
+    width = size <= 2 ? 2 : size <= 4 ? 4 : 8;
+    return sv_address_align(sv) < width;
+}
+
+/* Leave the effective address in x7 (t2). */
+static int unaligned_addr(SValue *sv, int forstore)
+{
+    int fr = sv->r, v = fr & VT_VALMASK, fc = sv->c.i, br;
+
+    if (v == VT_LOCAL || (fr & VT_SYM)) {
+        br = load_symofs(-1, sv, forstore, &fc);
+    } else if (v < VT_CONST) {
+        br = ireg(v);
+        fc = 0;
+    } else if (v == VT_LLOCAL) {
+        br = load_symofs(-1, sv, forstore, &fc);
+        EI(0x03, 3, 5, br, fc); // ld t0, fc(br)
+        br = 5;
+        fc = 0;
+    } else if (v == VT_CONST) {
+        int64_t si = sv->c.i;
+        si >>= 32;
+        if (si != 0) {
+            load_large_constant(7, fc, si);
+            fc = SIGN7(fc);
+        } else {
+            o(0x37 | (7 << 7) | UPPER(fc)); // lui t2, upper
+            fc = SIGN11(fc);
+        }
+        br = 7;
+    } else {
+        tcc_error("unimp: unaligned address");
+        return 7;
+    }
+    EI(0x13, 0, 7, br, fc); // addi t2, br, fc
+    return 7;
+}
+
+static void load_unaligned(int r, SValue *sv, int size)
+{
+    int i, br = unaligned_addr(sv, 0);
+    int uns = !is_float(sv->type.t) && (sv->type.t & VT_UNSIGNED);
+
+    EI(0x13, 0, 6, 0, 0); // t1 = 0
+    for (i = 0; i < size; i++) {
+        EI(0x03, 4, 5, br, i); // lbu t0, i(t2)
+        if (i)
+            EIu(0x13, 1, 5, 5, 8 * i); // slli t0, t0, 8*i
+        ER(0x33, 0, 6, 6, 5, 0); // add t1, t1, t0
+    }
+    if (is_freg(r)) {
+        o(0x53 | (freg(r) << 7) | (6 << 15)
+          | ((0x78 | (size == 8)) << 25)); // fmv.w.x/d.x fR, t1
+    } else {
+        int rr = ireg(r);
+        if (rr != 6)
+            EI(0x13, 0, rr, 6, 0); // mv rr, t1
+        if (size == 1) {
+            if (!uns) {
+                EIu(0x13, 1, rr, rr, 56);
+                EIu(0x13, 5, rr, rr, 0x400 | 56); // srai
+            }
+        } else if (size == 2) {
+            EIu(0x13, 1, rr, rr, 48);
+            EIu(0x13, 5, rr, rr, (uns ? 0 : 0x400) | 48);
+        } else if (size == 4) {
+            EI(0x1b, 0, rr, rr, 0); // addiw rr, rr, 0
+        }
+    }
+}
+
+static void store_unaligned(int r, SValue *sv, int size)
+{
+    int i, br = unaligned_addr(sv, 1);
+
+    if (is_freg(r)) {
+        o(0x53 | (6 << 7) | (freg(r) << 15)
+          | ((0x70 | (size == 8)) << 25)); // fmv.x.w/d.x t1, fR
+    } else {
+        int rr = ireg(r);
+        if (rr != 6)
+            EI(0x13, 0, 6, rr, 0); // mv t1, rr
+    }
+    for (i = 0; i < size; i++) {
+        ES(0x23, 0, br, 6, i); // sb t1, i(t2)
+        if (i + 1 < size)
+            EIu(0x13, 5, 6, 6, 8); // srli t1, t1, 8
+    }
+}
+
 ST_FUNC void load(int r, SValue *sv)
 {
     int fr = sv->r;
@@ -262,6 +397,10 @@ ST_FUNC void load(int r, SValue *sv)
         assert (!is_freg(r) || bt == VT_FLOAT || bt == VT_DOUBLE);
         if (bt == VT_PTR || bt == VT_FUNC) /* XXX should be done in generic code */
           size = PTR_SIZE;
+        if (needs_unaligned(sv, size)) {
+            load_unaligned(r, sv, size);
+            return;
+        }
         func3 = size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : 3;
         if (size < 4 && !is_float(sv->type.t) && (sv->type.t & VT_UNSIGNED))
           func3 |= 4;
@@ -422,6 +561,10 @@ ST_FUNC void store(int r, SValue *sv)
     if (size > 8)
       tcc_error("unimp: large sized store");
     assert(sv->r & VT_LVAL);
+    if (needs_unaligned(sv, size)) {
+        store_unaligned(r, sv, size);
+        return;
+    }
     if (fr == VT_LOCAL || (sv->r & VT_SYM)) {
         ptrreg = load_symofs(-1, sv, 1, &fc);
     } else if (fr < VT_CONST) {
@@ -582,6 +725,18 @@ static void reg_pass(CType *type, int *prc, int *fieldofs, int named)
         fieldofs[1] = (0 << 4) | (size <= 1 ? VT_BYTE : size <= 2 ? VT_SHORT : size <= 4 ? VT_INT : VT_LLONG);
         fieldofs[2] = (8 << 4) | (size <= 9 ? VT_BYTE : size <= 10 ? VT_SHORT : size <= 12 ? VT_INT : VT_LLONG);
     }
+}
+
+static void mark_call_arg_unaligned(SValue *sv, CType *orig, int loadt)
+{
+    int orig_align, load_align;
+    CType lt = {0};
+
+    type_size(orig, &orig_align);
+    lt.t = loadt;
+    type_size(&lt, &load_align);
+    if (orig_align < load_align)
+        sv->r |= VT_UNALIGNED;
 }
 
 ST_FUNC void gfunc_call(int nb_args)
@@ -745,6 +900,7 @@ ST_FUNC void gfunc_call(int nb_args)
                 test_lvalue();
                 vpushv(vtop);
             }
+            mark_call_arg_unaligned(vtop, &origtype, loadt);
             vtop->type.t = loadt | (vtop->type.t & VT_UNSIGNED);
             gv(r < 8 ? RC_R(r) : RC_F(r - 8));
             vtop->type = origtype;
@@ -771,6 +927,7 @@ ST_FUNC void gfunc_call(int nb_args)
                     loadt = (ii >> 16) & VT_BTYPE;
                 }
                 save_reg_upstack(r2, 1);
+                mark_call_arg_unaligned(vtop, &origtype, loadt);
                 vtop->type.t = loadt | (vtop->type.t & VT_UNSIGNED);
                 load(r2, vtop);
                 assert(r2 < VT_CONST);
@@ -892,7 +1049,7 @@ ST_FUNC int gfunc_sret(CType *vt, int variadic, CType *ret,
 {
     int align, size = type_size(vt, &align), nregs;
     int prc[3], fieldofs[3];
-    *ret_align = 1;
+    *ret_align = XLEN;
     *regsize = 8;
     if (size > 16)
       return 0;

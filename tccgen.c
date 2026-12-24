@@ -3070,6 +3070,7 @@ ST_FUNC void gen_op(int op)
     int t1, t2, bt1, bt2, t;
     CType type1, combtype;
     int op_class = op;
+    int ptr_unaligned;
 
     if (op == TOK_SHR || op == TOK_SAR || op == TOK_SHL)
         op_class = SHIFT_OP;
@@ -3124,6 +3125,7 @@ op_err:
                 t = t1, t1 = t2, t2 = t;
                 bt2 = bt1;
             }
+            ptr_unaligned = vtop[-1].r & VT_UNALIGNED;
 #if PTR_SIZE == 4
             if (bt2 == VT_LLONG)
                 /* XXX: truncate here because gen_opl can't handle ptr + long long */
@@ -3151,6 +3153,8 @@ op_err:
             type1.t &= ~(VT_ARRAY|VT_VLA);
             /* put again type if gen_opic() swaped operands */
             vtop->type = type1;
+            if (ptr_unaligned)
+                vtop->r |= VT_UNALIGNED;
         }
     } else {
         /* floats can only be used for a few operations */
@@ -3904,7 +3908,7 @@ ST_FUNC void vstore(void)
                 sv.c.i = vtop[-1].c.i;
 		sv.sym = NULL;
                 load(r, &sv);
-                vtop[-1].r = r | VT_LVAL;
+                vtop[-1].r = r | VT_LVAL | (vtop[-1].r & VT_UNALIGNED);
             }
 
             r = vtop->r & VT_VALMASK;
@@ -4448,7 +4452,7 @@ static void struct_layout(CType *type, AttributeDef *ad)
         size = type_size(&f->type, &align);
 
         if (bit_pos + bit_size <= size * 8 && f->c + size <= c
-#ifdef TCC_TARGET_ARM
+#if defined(TCC_TARGET_ARM) || defined(TCC_TARGET_RISCV64)
             && !(f->c & (align - 1))
 #endif
             )
@@ -4478,7 +4482,7 @@ static void struct_layout(CType *type, AttributeDef *ad)
         }
 
         if (px + bit_size <= s * 8 && cx + s <= c
-#ifdef TCC_TARGET_ARM
+#if defined(TCC_TARGET_ARM) || defined(TCC_TARGET_RISCV64)
             && !(cx & (align - 1))
 #endif
             ) {
@@ -6258,7 +6262,7 @@ special_math_val:
             inc(1, tok);
             next();
         } else if (tok == '.' || tok == TOK_ARROW) {
-            int qualifiers, cumofs;
+            int qualifiers, cumofs, unaligned, align, type_align;
             /* field */ 
             if (tok == TOK_ARROW) 
                 indir();
@@ -6267,6 +6271,10 @@ special_math_val:
             /* expect pointer on structure */
             next();
 	    s = find_field(&vtop->type, tok, &cumofs);
+            type_size(&vtop->type, &type_align);
+            type_size(&s->type, &align);
+            unaligned = align > 1
+                && (type_align < align || (cumofs & (align - 1)));
             /* add field offset to pointer */
             gaddrof();
             vtop->type = char_pointer_type; /* change type to 'char *' */
@@ -6285,6 +6293,8 @@ special_math_val:
                     vtop->r |= VT_MUSTBOUND;
 #endif
             }
+            if (unaligned)
+                vtop->r |= VT_UNALIGNED;
             next();
         } else if (tok == '[') {
             next();
