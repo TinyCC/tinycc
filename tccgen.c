@@ -4566,7 +4566,7 @@ static void struct_decl(CType *type, int u)
     s = sym_push(v | SYM_STRUCT, &type1, 0, bt ? 0 : -1);
     s->r = 0; /* default alignment is zero as gcc */
 do_decl:
-    type->t = s->type.t;
+    type->t = s->type.t & ~VT_CONSTANT;
     type->ref = s;
 
     if (tok == '{') {
