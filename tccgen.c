@@ -5057,6 +5057,8 @@ static int parse_btype(CType *type, AttributeDef *ad, int ignore_label)
         type_found = 1;
     }
 the_end:
+    if ((t & (VT_TLS | VT_TYPEDEF)) == (VT_TLS | VT_TYPEDEF))
+        tcc_error("'_Thread_local' used with 'typedef'");
     if (tcc_state->char_is_unsigned) {
         if ((t & (VT_DEFSIGN|VT_BTYPE)) == VT_BYTE)
             t |= VT_UNSIGNED;
@@ -8537,21 +8539,26 @@ static void decl_initializer_alloc(CType *type, AttributeDef *ad, int r,
                     tcc_warning("rw data: %s", get_tok_str(v, 0));*/
             } else if (tcc_state->nocommon)
                 sec = bss_section;
-        } else if (ad->new_section) {
-            /* XXX: DWIM logic: set section flags according to first usage */
-            if (!is_const) {
-                sec->sh_flags |= SHF_WRITE;
-                if (!has_init)
+        } else {
+            if (type->t & VT_TLS)
+                sec->sh_flags |= SHF_ALLOC | SHF_WRITE | SHF_TLS;
+            if (ad->new_section) {
+                /* XXX: DWIM logic: set section flags according to first usage */
+                if (!is_const) {
+                    sec->sh_flags |= SHF_WRITE;
+                    if (!has_init)
+                        sec->sh_type = SHT_NOBITS;
+                } else if ((type->t & VT_TLS) && !has_init)
                     sec->sh_type = SHT_NOBITS;
-            }
-        } else if (has_init && sec->sh_type == SHT_NOBITS) {
-            sec->sh_type = SHT_PROGBITS;
-            section_realloc(sec, sec->data_offset);
-            if (sym && sym->c) {
-                /* a hack for linux kernels: symbol was already declared
-                   previously without 'has_init' on a new section */
-                addr = elfsym(sym)->st_value;
-                goto do_init;
+            } else if (has_init && sec->sh_type == SHT_NOBITS) {
+                sec->sh_type = SHT_PROGBITS;
+                section_realloc(sec, sec->data_offset);
+                if (sym && sym->c) {
+                    /* a hack for linux kernels: symbol was already declared
+                       previously without 'has_init' on a new section */
+                    addr = elfsym(sym)->st_value;
+                    goto do_init;
+                }
             }
         }
 
@@ -8934,6 +8941,9 @@ static int decl(int l)
             type = btype;
 	    ad = adbase;
             type_decl(&type, &ad, &v, l == VT_CMP ? TYPE_DIRECT | TYPE_PARAM : TYPE_DIRECT);
+            if ((type.t & VT_TLS) && (l == VT_LOCAL || l == VT_JMP)
+                && !(type.t & (VT_STATIC | VT_EXTERN)))
+                tcc_error("'_Thread_local' requires 'static' or 'extern'");
             /*ptype("decl", &type, v);*/
             if ((type.t & VT_BTYPE) == VT_FUNC) {
                 if ((type.t & VT_STATIC) && (l != VT_CONST))
@@ -9094,7 +9104,7 @@ static int decl(int l)
                         type.t &= ~VT_EXTERN;
                         if (has_init)
                             next();
-                        else if (l == VT_CONST)
+                        else if (l == VT_CONST && !(type.t & VT_TLS))
                             /* uninitialized global variables may be overridden */
                             type.t |= VT_EXTERN;
                         decl_initializer_alloc(&type, &ad, r, has_init, v, l);
