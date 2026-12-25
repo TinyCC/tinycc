@@ -939,6 +939,7 @@ struct TCCState {
     #define qrel s1->qrel
 
     addr_t tls_start, tls_end;
+    int has_static_tls;
     int seen_execstack;
 
 #ifdef TCC_TARGET_RISCV64

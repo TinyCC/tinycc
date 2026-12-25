@@ -3404,6 +3404,20 @@ static int elf_output_file(TCCState *s1, const char *filename)
     textrel = set_sec_sizes(s1);
 
     if (!s1->static_link) {
+        for (i = 1; i < s1->nb_sections && !s1->has_static_tls; i++) {
+            Section *s = s1->sections[i];
+            ElfW_Rel *rel;
+            if (s->sh_type != SHT_RELX || s->link != symtab_section)
+                continue;
+            for_each_elem(s, 0, rel, ElfW_Rel) {
+                ElfW(Sym) *sym = &((ElfW(Sym) *)symtab_section->data)
+                                 [ELFW(R_SYM)(rel->r_info)];
+                if (ELFW(ST_TYPE)(sym->st_info) == STT_TLS) {
+                    s1->has_static_tls = 1;
+                    break;
+                }
+            }
+        }
         /* add a list of needed dlls */
         for(i = 0; i < s1->nb_loaded_dlls; i++) {
             DLLReference *dllref = s1->loaded_dlls[i];
@@ -3428,7 +3442,8 @@ static int elf_output_file(TCCState *s1, const char *filename)
 	    if (s1->znodelete)
 		dt_flags_1 |= DF_1_NODELETE;
         }
-        put_dt(dynamic, DT_FLAGS, DF_BIND_NOW | (s1->symbolic ? DF_SYMBOLIC : 0));
+        put_dt(dynamic, DT_FLAGS, DF_BIND_NOW | (s1->symbolic ? DF_SYMBOLIC : 0)
+               | (s1->has_static_tls ? DF_STATIC_TLS : 0));
         put_dt(dynamic, DT_FLAGS_1, dt_flags_1);
         if (s1->symbolic)
             put_dt(dynamic, DT_SYMBOLIC, 0);
