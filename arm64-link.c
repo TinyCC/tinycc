@@ -378,6 +378,8 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
             int64_t tp_offset = val - s1->tls_start + 16;
 #endif
             int64_t imm;
+            if (tp_offset < 0 || tp_offset > 0xffffff)
+                tcc_error_noabort("R_AARCH64_TLSLE_ADD_TPREL relocation failed");
             if (type == R_AARCH64_TLSLE_ADD_TPREL_HI12)
                 imm = (tp_offset >> 12) & 0xfff;
             else

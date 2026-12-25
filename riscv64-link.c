@@ -410,7 +410,7 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
         int64_t tp_offset = val - s1->tls_start;
         if (type == R_RISCV_TPREL_HI20) {
             off64 = (int64_t)(tp_offset + 0x800) >> 12;
-            if ((off64 + ((uint64_t)1 << 20)) >> 21)
+            if ((off64 + ((uint64_t)1 << 19)) >> 20)
                 tcc_error_noabort("R_RISCV_TPREL_HI20 relocation failed");
             write32le(ptr, (read32le(ptr) & 0xfff)
                            | ((off64 & 0xfffff) << 12));
