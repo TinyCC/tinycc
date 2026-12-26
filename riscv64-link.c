@@ -227,7 +227,7 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
         return;
     case R_RISCV_JAL:
         off64 = val - addr;
-        if ((off64 + (1 << 21)) & ~(((uint64_t)1 << 22) - 2))
+        if ((off64 + (1 << 20)) & ~(((uint64_t)1 << 21) - 2))
           tcc_error_noabort("R_RISCV_JAL relocation failed"
                     " (val=%lx, addr=%lx)", (long)val, (long)addr);
         off32 = off64;
@@ -239,6 +239,10 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
         return;
     case R_RISCV_CALL:
     case R_RISCV_CALL_PLT:
+        off64 = (int64_t)(val - addr + 0x800) >> 12;
+        if ((off64 + ((uint64_t)1 << 19)) >> 20)
+          tcc_error_noabort("R_RISCV_CALL relocation failed"
+                    " (val=%lx, addr=%lx)", (long)val, (long)addr);
         write32le(ptr, (read32le(ptr) & 0xfff)
                        | ((val - addr + 0x800) & ~0xfff));
         write32le(ptr + 4, (read32le(ptr + 4) & 0xfffff)
@@ -249,9 +253,9 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
         printf("PCREL_HI20: val=%lx addr=%lx\n", (long)val, (long)addr);
 #endif
         off64 = (int64_t)(val - addr + 0x800) >> 12;
-        if ((off64 + ((uint64_t)1 << 20)) >> 21)
+        if ((off64 + ((uint64_t)1 << 19)) >> 20)
           tcc_error_noabort("R_RISCV_PCREL_HI20 relocation failed: off=%lx cond=%lx sym=%s",
-                    (long)off64, (long)((int64_t)(off64 + ((uint64_t)1 << 20)) >> 21),
+                    (long)off64, (long)((int64_t)(off64 + ((uint64_t)1 << 19)) >> 20),
                     symtab_section->link->data + sym->st_name);
         write32le(ptr, (read32le(ptr) & 0xfff)
                        | ((off64 & 0xfffff) << 12));
@@ -260,7 +264,7 @@ ST_FUNC void relocate(TCCState *s1, ElfW_Rel *rel, int type, unsigned char *ptr,
     case R_RISCV_GOT_HI20:
         val = s1->got->sh_addr + get_sym_attr(s1, sym_index, 0)->got_offset;
         off64 = (int64_t)(val - addr + 0x800) >> 12;
-        if ((off64 + ((uint64_t)1 << 20)) >> 21)
+        if ((off64 + ((uint64_t)1 << 19)) >> 20)
           tcc_error_noabort("R_RISCV_GOT_HI20 relocation failed");
         write32le(ptr, (read32le(ptr) & 0xfff)
                        | ((off64 & 0xfffff) << 12));
